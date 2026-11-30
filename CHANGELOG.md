@@ -5,6 +5,18 @@ Versiones alineadas con el archivo [`VERSION`](VERSION) en la raíz del reposito
 
 ## [Unreleased]
 
+## [1.6.30] - sin publicar
+
+### Corregido
+- **Saldos de cuenta corriente desactualizados en Supabase** (tienda: semáforo, Mi perfil, cartel; Picking). `cuenta_corriente` no estaba en `enabled_tables` desde 1.5.14 y solo se actualizaba cuando un cliente abría Mi perfil (poller cc-sync, un cliente por vez). El 30/11 había 532 de 1.403 clientes con otro saldo y faltaban ~82 mil movimientos. Nuevo worker `cuenta_corriente`, por fuera de `enabled_tables`:
+  - **Incremental** cada `CUENTA_CORRIENTE_SYNC_SECONDS` (default 60): sube los movimientos con fecha/hora de modificación posterior a su checkpoint (arranca mirando 24 h atrás).
+  - **Reconcile por cliente** cada `CUENTA_CORRIENTE_RECONCILE_MINUTES` (default 30, primer ciclo a los 3 min): compara por cliente cantidad de movimientos, último `dia_movi`, último saldo y sumas de debe y haber; a los que difieren les copia altas y cambios y borra de Supabase los movimientos que ya no existen en el ERP. Hasta `CUENTA_CORRIENTE_RECONCILE_MAX_CLIENTS` (default 150) clientes por ciclo, primero los de mayor diferencia de saldo.
+  - Guardas: aborta si el ERP devuelve 0 clientes o menos de la mitad de filas que la nube; no vacía un cliente ni le borra más de la mitad de su réplica (más de 20 filas); tope de `CUENTA_CORRIENTE_RECONCILE_MAX_DELETES` (default 2000) bajas por ciclo. `CUENTA_CORRIENTE_DRY_RUN=1` solo registra lo que haría.
+- **Sello en UTC**: el trigger `tr_cuenta_corriente_modificacion` de Supabase pisaba `fecha/hora_modificacion` con la hora del servidor. Los upserts de `cuenta_corriente` corren ahora con `SET LOCAL session_replication_role = replica` y conservan el sello del ERP. Si el rol no tiene permiso, lo registra una vez y sigue sin modo réplica (el dato se copia igual).
+
+### Cambiado
+- El outbound genérico ya no manda `cuenta_corriente` mientras el worker dedicado esté activo. No agregar `cuenta_corriente` a `enabled_tables`: la auditoría genérica la compararía fila por fila.
+
 ## [1.6.29] - 2026-11-30
 
 Primer release con los cambios de 1.6.27 (sin credenciales embebidas; 1.6.27 y 1.6.28 no se publicaron). **Antes de instalar**, el `.env` junto al exe tiene que tener todas las variables obligatorias (ver `.env.example`).

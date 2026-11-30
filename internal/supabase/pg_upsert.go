@@ -463,7 +463,7 @@ func (c *PGClient) upsertMultiRowBatch(ctx context.Context, schemaName, tableNam
 		conflictClause,
 	)
 
-	_, err := c.pool.Exec(ctx, query, values...)
+	err := c.execUpsert(ctx, tableName, query, values...)
 	// #region agent log
 	if err != nil {
 		agentDebugLog("pg_upsert.go:upsertMultiRowBatch", "upsert exec failed", "A", map[string]interface{}{

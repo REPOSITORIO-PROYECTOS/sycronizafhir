@@ -35,6 +35,8 @@ type OutboundWorker struct {
 	excludeTables []string
 	tableSince    map[string]time.Time
 	runtime       *monitor.Runtime
+	// skipCuentaCorriente: la tabla va por CuentaCorrienteWorker.
+	skipCuentaCorriente bool
 }
 
 type queuedOutboundPayload struct {
@@ -56,15 +58,16 @@ func NewOutboundWorker(
 	runtime *monitor.Runtime,
 ) *OutboundWorker {
 	return &OutboundWorker{
-		localPG:       localPG,
-		queue:         queue,
-		pgClient:      pgClient,
-		imageResolver: imageResolver,
-		pollInterval:  cfg.OutboundInterval,
-		sourceSchema:  cfg.SourceSchema,
-		excludeTables: cfg.ExcludeTables,
-		tableSince:    make(map[string]time.Time),
-		runtime:       runtime,
+		localPG:             localPG,
+		queue:               queue,
+		pgClient:            pgClient,
+		imageResolver:       imageResolver,
+		pollInterval:        cfg.OutboundInterval,
+		sourceSchema:        cfg.SourceSchema,
+		excludeTables:       cfg.ExcludeTables,
+		tableSince:          make(map[string]time.Time),
+		runtime:             runtime,
+		skipCuentaCorriente: CuentaCorrienteDedicatedSync(cfg),
 	}
 }
 
@@ -124,6 +127,10 @@ func (w *OutboundWorker) runCycle(ctx context.Context) error {
 			continue
 		}
 		if skipPedidoPaginaGenericOutbound(table.Name) {
+			continue
+		}
+		// cuenta_corriente la maneja CuentaCorrienteWorker (incremental + reconcile).
+		if w.skipCuentaCorriente && table.Name == cuentaCorrienteTable {
 			continue
 		}
 

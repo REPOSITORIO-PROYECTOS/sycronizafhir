@@ -384,6 +384,7 @@ func bootSyncWorkers(ctx context.Context, rt *monitor.Runtime, cfg *config.Confi
 	pedidoPaginaEstadoOutbound := syncworker.NewPedidoPaginaEstadoOutboundWorker(localPG, supabasePG, *cfg, rt)
 	pendientesInbound := syncworker.NewPendientesInboundWorker(localPG, supabasePG, queueDB, *cfg, rt)
 	pendientesReconcile := syncworker.NewPendientesReconcileWorker(localPG, supabasePG, queueDB, *cfg, rt)
+	cuentaCorriente := syncworker.NewCuentaCorrienteWorker(localPG, supabasePG, queueDB, *cfg, rt)
 
 	rt.SetMeta("audit_every", cfg.AuditInterval.String())
 	rt.SetMeta("image_sync_every", cfg.ImageSyncInterval.String())
@@ -392,6 +393,8 @@ func bootSyncWorkers(ctx context.Context, rt *monitor.Runtime, cfg *config.Confi
 	rt.SetMeta("inbound_pedido_pagina_every", cfg.InboundPedidoPaginaInterval.String())
 	rt.SetMeta("inbound_pendientes_every", cfg.InboundPendientesInterval.String())
 	rt.SetMeta("reconcile_pendientes_every", cfg.PendientesReconcileInterval.String())
+	rt.SetMeta("cuenta_corriente_every", cfg.CuentaCorrienteSyncInterval.String())
+	rt.SetMeta("reconcile_cuenta_corriente_every", cfg.CuentaCorrienteReconcileInterval.String())
 	rt.SetMeta("storage_bucket_productos", cfg.StorageBucketProductos)
 
 	workers := []struct {
@@ -409,6 +412,7 @@ func bootSyncWorkers(ctx context.Context, rt *monitor.Runtime, cfg *config.Confi
 		{"pedido_pagina_estado_outbound", pedidoPaginaEstadoOutbound.Run},
 		{"pendientes_inbound", pendientesInbound.Run},
 		{"pendientes_reconcile", pendientesReconcile.Run},
+		{"cuenta_corriente", cuentaCorriente.Run},
 	}
 
 	wg := &sync.WaitGroup{}
