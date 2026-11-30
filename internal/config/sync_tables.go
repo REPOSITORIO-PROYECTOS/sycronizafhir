@@ -21,6 +21,12 @@ type SyncTablesConfig struct {
 	// habilitado. Caso: prod_orden escrito por la vitrina en Supabase; sin esta
 	// guarda el outbound SQL→nube lo pisa con el número viejo del ERP.
 	CloudAuthoritativeFields map[string][]string `json:"cloud_authoritative_fields"`
+	// CloudNewerWinsFields: gana el cambio más nuevo (fecha_modificacion +
+	// hora_modificacion) entre la nube y el ERP. Caso: pendientes.cantidad, que
+	// edita la tienda pero también baja el ERP al entregar. Tiene prioridad sobre
+	// CloudAuthoritativeFields para la misma columna (configs viejas en disco
+	// todavía declaran pendientes.cantidad como autoritativa).
+	CloudNewerWinsFields map[string][]string `json:"cloud_newer_wins_fields"`
 }
 
 // DefaultCloudOwnedFields protege por defecto el flag `web` de `clientes`
@@ -55,6 +61,12 @@ func DefaultCloudAuthoritativeFields() map[string][]string {
 			"clien_celular", "celular",
 			"clien_cp", "cp",
 		},
+	}
+}
+
+// DefaultCloudNewerWinsFields: gana el cambio más nuevo entre nube y ERP.
+func DefaultCloudNewerWinsFields() map[string][]string {
+	return map[string][]string{
 		"pendientes": {"cantidad"},
 	}
 }
@@ -74,6 +86,7 @@ func DefaultSyncTablesConfig() SyncTablesConfig {
 		AutoSyncOnAudit:          true,
 		CloudOwnedFields:         DefaultCloudOwnedFields(),
 		CloudAuthoritativeFields: DefaultCloudAuthoritativeFields(),
+		CloudNewerWinsFields:     DefaultCloudNewerWinsFields(),
 	}
 }
 
@@ -177,6 +190,10 @@ func LoadSyncTablesConfig() (SyncTablesConfig, error) {
 			defaults.CloudAuthoritativeFields,
 		)
 	}
+	cfg.CloudNewerWinsFields = mergeDefaultFieldMap(
+		cfg.CloudNewerWinsFields,
+		defaults.CloudNewerWinsFields,
+	)
 
 	return cfg, nil
 }
@@ -198,12 +215,16 @@ func SaveSyncTablesConfig(cfg SyncTablesConfig) error {
 		AutoSyncOnAudit:          cfg.AutoSyncOnAudit,
 		CloudOwnedFields:         normalizeCloudOwnedFields(cfg.CloudOwnedFields),
 		CloudAuthoritativeFields: normalizeCloudOwnedFields(cfg.CloudAuthoritativeFields),
+		CloudNewerWinsFields:     normalizeCloudOwnedFields(cfg.CloudNewerWinsFields),
 	}
 	if len(normalized.CloudOwnedFields) == 0 {
 		normalized.CloudOwnedFields = DefaultCloudOwnedFields()
 	}
 	if len(normalized.CloudAuthoritativeFields) == 0 {
 		normalized.CloudAuthoritativeFields = DefaultCloudAuthoritativeFields()
+	}
+	if len(normalized.CloudNewerWinsFields) == 0 {
+		normalized.CloudNewerWinsFields = DefaultCloudNewerWinsFields()
 	}
 	if normalized.AutoAuditIntervalHours <= 0 {
 		normalized.AutoAuditIntervalHours = 6
@@ -232,11 +253,38 @@ func (c SyncTablesConfig) CloudOwnedFieldsFor(tableName string) []string {
 }
 
 // CloudAuthoritativeFieldsFor: columnas donde la nube gana aunque el ERP tenga otro valor.
+// Excluye las columnas declaradas "gana el más nuevo" para la misma tabla.
 func (c SyncTablesConfig) CloudAuthoritativeFieldsFor(tableName string) []string {
 	if c.CloudAuthoritativeFields == nil {
 		return nil
 	}
-	return c.CloudAuthoritativeFields[tableName]
+	fields := c.CloudAuthoritativeFields[tableName]
+	newer := c.CloudNewerWinsFieldsFor(tableName)
+	if len(fields) == 0 || len(newer) == 0 {
+		return fields
+	}
+	skip := make(map[string]bool, len(newer))
+	for _, name := range newer {
+		skip[strings.TrimSpace(name)] = true
+	}
+	out := make([]string, 0, len(fields))
+	for _, name := range fields {
+		if !skip[strings.TrimSpace(name)] {
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// CloudNewerWinsFieldsFor: columnas donde gana el cambio más nuevo (nube o ERP).
+func (c SyncTablesConfig) CloudNewerWinsFieldsFor(tableName string) []string {
+	if c.CloudNewerWinsFields == nil {
+		return nil
+	}
+	return c.CloudNewerWinsFields[tableName]
 }
 
 func (c SyncTablesConfig) IsEnabled(tableName string) bool {
