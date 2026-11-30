@@ -5,6 +5,17 @@ Versiones alineadas con el archivo [`VERSION`](VERSION) en la raíz del reposito
 
 ## [Unreleased]
 
+## [1.6.29] - 2026-11-30
+
+Primer release con los cambios de 1.6.27 (sin credenciales embebidas; 1.6.27 y 1.6.28 no se publicaron). **Antes de instalar**, el `.env` junto al exe tiene que tener todas las variables obligatorias (ver `.env.example`).
+
+### Corregido
+- **Pendientes viejos no se actualizaban en Supabase**: el ERP sella `fecha_modificacion` al crear el pendiente pero no al entregarlo (baja la cantidad o borra la fila), y el outbound incremental solo manda filas con sello nuevo. Nuevo worker `pendientes_reconcile` que cada `PENDIENTES_RECONCILE_MINUTES` (default 15, 0 lo apaga) compara la tabla `pendientes` completa ERP vs Supabase: copia los valores del ERP con su propio sello (nunca la hora actual, para no disparar el inbound), respeta los cambios de tienda que el inbound todavía no procesó, y borra de Supabase lo que ya no existe en el ERP. Guardas: no borra si el ERP vino vacío o si el borrado supera la mitad de la réplica; descarta filas que cambiaron en la nube durante el ciclo.
+
+### Cambiado
+- `pendientes.cantidad` deja de ser "la nube siempre gana": pasa a **gana el cambio más nuevo** (`cloud_newer_wins_fields`, por fecha/hora de modificación; en el mismo segundo gana la nube, como el inbound). Si gana la nube se conserva también su sello, para que el upsert no lo haga retroceder. Aplica en outbound, reintentos de cola y sync por diferencias. Las configs viejas en disco que declaran `pendientes.cantidad` como autoritativa quedan cubiertas: la regla nueva tiene prioridad.
+- Tests de `sync-tables.json` apuntan también `XDG_CONFIG_HOME`, así corren en Linux (antes el de BOM fallaba fuera de Windows).
+
 ## [1.6.27] - 2026-11-17
 
 ### Seguridad

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,9 +57,12 @@ func TestDefaultCloudOwnedFieldsProtegeClientesWeb(t *testing.T) {
 	if len(cliAuth) < 1 {
 		t.Fatal("clientes debe declarar columnas nube autoritativas por defecto")
 	}
-	pendAuth := cfg.CloudAuthoritativeFieldsFor("pendientes")
-	if len(pendAuth) != 1 || pendAuth[0] != "cantidad" {
-		t.Fatalf("pendientes authoritative want [cantidad], got %v", pendAuth)
+	if pendAuth := cfg.CloudAuthoritativeFieldsFor("pendientes"); len(pendAuth) != 0 {
+		t.Fatalf("pendientes ya no es autoritativa nube, got %v", pendAuth)
+	}
+	pendNewer := cfg.CloudNewerWinsFieldsFor("pendientes")
+	if len(pendNewer) != 1 || pendNewer[0] != "cantidad" {
+		t.Fatalf("pendientes newer-wins want [cantidad], got %v", pendNewer)
 	}
 }
 
@@ -80,9 +84,9 @@ func TestNormalizeCloudOwnedFieldsDropVacios(t *testing.T) {
 	}
 }
 
-func TestLoadSyncTablesConfigProtegePendientesCantidadEnJSONViejo(t *testing.T) {
+func TestLoadSyncTablesConfigPendientesCantidadGanaElMasNuevoEnJSONViejo(t *testing.T) {
 	tempDir := t.TempDir()
-	t.Setenv("APPDATA", tempDir)
+	setTestConfigDir(t, tempDir)
 
 	cfgDir := filepath.Join(tempDir, "sycronizafhir")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -104,9 +108,12 @@ func TestLoadSyncTablesConfigProtegePendientesCantidadEnJSONViejo(t *testing.T) 
 	if err != nil {
 		t.Fatalf("LoadSyncTablesConfig: %v", err)
 	}
-	got := cfg.CloudAuthoritativeFieldsFor("pendientes")
-	if len(got) != 1 || got[0] != "cantidad" {
-		t.Fatalf("pendientes authoritative want [cantidad] para que el ERP no pise la tienda, got %v", got)
+	if got := cfg.CloudAuthoritativeFieldsFor("pendientes"); len(got) != 0 {
+		t.Fatalf("pendientes no debe ser autoritativa nube, got %v", got)
+	}
+	newer := cfg.CloudNewerWinsFieldsFor("pendientes")
+	if len(newer) != 1 || newer[0] != "cantidad" {
+		t.Fatalf("pendientes newer-wins want [cantidad], got %v", newer)
 	}
 	prod := cfg.CloudAuthoritativeFieldsFor("productos")
 	if len(prod) != 1 || prod[0] != "prod_orden" {
@@ -114,9 +121,9 @@ func TestLoadSyncTablesConfigProtegePendientesCantidadEnJSONViejo(t *testing.T) 
 	}
 }
 
-func TestLoadSyncTablesConfigUnePendientesCantidadSiTablaVacia(t *testing.T) {
+func TestLoadSyncTablesConfigPendientesVacioNoVuelveAutoritativa(t *testing.T) {
 	tempDir := t.TempDir()
-	t.Setenv("APPDATA", tempDir)
+	setTestConfigDir(t, tempDir)
 
 	cfgDir := filepath.Join(tempDir, "sycronizafhir")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -137,15 +144,17 @@ func TestLoadSyncTablesConfigUnePendientesCantidadSiTablaVacia(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSyncTablesConfig: %v", err)
 	}
-	got := cfg.CloudAuthoritativeFieldsFor("pendientes")
-	if len(got) != 1 || got[0] != "cantidad" {
-		t.Fatalf("pendientes:[] debe heredar cantidad, got %v", got)
+	if got := cfg.CloudAuthoritativeFieldsFor("pendientes"); len(got) != 0 {
+		t.Fatalf("pendientes:[] no debe heredar cantidad autoritativa, got %v", got)
+	}
+	if newer := cfg.CloudNewerWinsFieldsFor("pendientes"); len(newer) != 1 || newer[0] != "cantidad" {
+		t.Fatalf("pendientes newer-wins want [cantidad], got %v", newer)
 	}
 }
 
 func TestLoadSyncTablesConfigDefaultsAutoSyncForLegacyFile(t *testing.T) {
 	tempDir := t.TempDir()
-	t.Setenv("APPDATA", tempDir)
+	setTestConfigDir(t, tempDir)
 
 	cfgDir := filepath.Join(tempDir, "sycronizafhir")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -171,7 +180,7 @@ func TestLoadSyncTablesConfigDefaultsAutoSyncForLegacyFile(t *testing.T) {
 
 func TestLoadSyncTablesConfigStripsUTF8BOM(t *testing.T) {
 	tempDir := t.TempDir()
-	t.Setenv("APPDATA", tempDir)
+	setTestConfigDir(t, tempDir)
 
 	cfgDir := filepath.Join(tempDir, "sycronizafhir")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -200,5 +209,71 @@ func TestStripUTF8BOM(t *testing.T) {
 	with := append([]byte{0xEF, 0xBB, 0xBF}, plain...)
 	if got := stripUTF8BOM(with); string(got) != string(plain) {
 		t.Fatalf("con BOM debe quitar prefijo, got %q", got)
+	}
+}
+
+// setTestConfigDir apunta os.UserConfigDir a dir en Windows (APPDATA) y en
+// Linux/macOS (XDG_CONFIG_HOME / HOME), para que los tests lean el JSON de prueba.
+func setTestConfigDir(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+}
+
+func TestLoadSyncTablesConfigJSONServidorConPendientesAutoritativaGanaElMasNuevo(t *testing.T) {
+	tempDir := t.TempDir()
+	setTestConfigDir(t, tempDir)
+
+	cfgDir := filepath.Join(tempDir, "sycronizafhir")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	// JSON grabado por versiones <= 1.6.27: pendientes.cantidad autoritativa nube.
+	payload := []byte(`{
+		"enabled_tables": ["pendientes", "productos"],
+		"cloud_authoritative_fields": {
+			"productos": ["prod_orden"],
+			"pendientes": ["cantidad"]
+		}
+	}`)
+	if err := os.WriteFile(filepath.Join(cfgDir, "sync-tables.json"), payload, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	cfg, err := LoadSyncTablesConfig()
+	if err != nil {
+		t.Fatalf("LoadSyncTablesConfig: %v", err)
+	}
+	if got := cfg.CloudAuthoritativeFieldsFor("pendientes"); len(got) != 0 {
+		t.Fatalf("la regla 'gana el más nuevo' debe reemplazar la autoritativa, got %v", got)
+	}
+	if newer := cfg.CloudNewerWinsFieldsFor("pendientes"); len(newer) != 1 || newer[0] != "cantidad" {
+		t.Fatalf("pendientes newer-wins want [cantidad], got %v", newer)
+	}
+	if prod := cfg.CloudAuthoritativeFieldsFor("productos"); len(prod) != 1 || prod[0] != "prod_orden" {
+		t.Fatalf("productos no debe perder prod_orden, got %v", prod)
+	}
+}
+
+func TestSaveSyncTablesConfigPersisteNewerWins(t *testing.T) {
+	tempDir := t.TempDir()
+	setTestConfigDir(t, tempDir)
+
+	if err := SaveSyncTablesConfig(DefaultSyncTablesConfig()); err != nil {
+		t.Fatalf("SaveSyncTablesConfig: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(tempDir, "sycronizafhir", "sync-tables.json"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var saved SyncTablesConfig
+	if err = json.Unmarshal(raw, &saved); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if newer := saved.CloudNewerWinsFields["pendientes"]; len(newer) != 1 || newer[0] != "cantidad" {
+		t.Fatalf("cloud_newer_wins_fields.pendientes want [cantidad], got %v", newer)
+	}
+	if _, ok := saved.CloudAuthoritativeFields["pendientes"]; ok {
+		t.Fatal("pendientes no debe quedar en cloud_authoritative_fields")
 	}
 }
