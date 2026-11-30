@@ -170,6 +170,16 @@ func (w *OutboundWorker) runCycle(ctx context.Context) error {
 			}
 		}
 
+		if fields := syncCfg.CloudNewerWinsFieldsFor(table.Name); len(fields) > 0 {
+			preserved, guardErr := applyCloudNewerWinsOutboundGuard(tableCtx, w.pgClient, "public", table.Name, table.PrimaryKeys, rows, fields)
+			if guardErr != nil {
+				log.Printf("outbound %s newer-wins guard skipped: %v", table.Name, guardErr)
+				w.runtime.AddLog(fmt.Sprintf("outbound %s: guarda 'gana el más nuevo' omitida (%v)", table.Name, guardErr))
+			} else if preserved > 0 {
+				w.runtime.AddLog(fmt.Sprintf("outbound %s: preservados %d campos con cambio más nuevo en nube", table.Name, preserved))
+			}
+		}
+
 		if preserved, guardErr := applyPedidosPickingEstadoOutboundGuard(tableCtx, w.pgClient, "public", table.Name, table.PrimaryKeys, rows); guardErr != nil {
 			log.Printf("outbound %s picking-estado guard skipped: %v", table.Name, guardErr)
 			w.runtime.AddLog(fmt.Sprintf("outbound %s: guarda estado picking omitida (%v)", table.Name, guardErr))
@@ -311,6 +321,15 @@ func (w *OutboundWorker) retryQueuedOutbound(ctx context.Context) error {
 				log.Printf("retry outbound %s cloud-authoritative guard skipped: %v", payload.TableName, guardErr)
 			} else if preserved > 0 {
 				w.runtime.AddLog(fmt.Sprintf("retry outbound %s: preservados %d campos autoritativos nube", payload.TableName, preserved))
+			}
+		}
+
+		if fields := syncCfg.CloudNewerWinsFieldsFor(payload.TableName); len(fields) > 0 {
+			preserved, guardErr := applyCloudNewerWinsOutboundGuard(ctx, w.pgClient, "public", payload.TableName, payload.ConflictColumns, rows, fields)
+			if guardErr != nil {
+				log.Printf("retry outbound %s newer-wins guard skipped: %v", payload.TableName, guardErr)
+			} else if preserved > 0 {
+				w.runtime.AddLog(fmt.Sprintf("retry outbound %s: preservados %d campos con cambio más nuevo en nube", payload.TableName, preserved))
 			}
 		}
 

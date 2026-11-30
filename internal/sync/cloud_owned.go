@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
+
+	"sycronizafhir/internal/db"
 )
 
 // cloudOwnedRowLoader es la capacidad mínima que necesita la guarda: leer las
@@ -196,4 +199,125 @@ func applyCloudAuthoritativeOutboundGuard(
 		return 0, err
 	}
 	return preserveCloudAuthoritativeFields(rows, remoteRows, pkColumns, fields), nil
+}
+
+// modifiedAtStampMeta interpreta fecha_modificacion (+ hora_modificacion si
+// viene en la fila) como hora de pared, igual en ERP y Supabase.
+var modifiedAtStampMeta = db.TableModifiedAtMeta{FechaIsDate: false, HasHoraModificacion: true}
+
+// rowModifiedAtSecond devuelve el sello de modificación truncado al segundo
+// (Supabase guarda sin milisegundos, el ERP con milisegundos).
+func rowModifiedAtSecond(row map[string]interface{}) (time.Time, bool) {
+	if row == nil {
+		return time.Time{}, false
+	}
+	at, ok := db.RowModifiedAt(row, modifiedAtStampMeta)
+	if !ok {
+		return time.Time{}, false
+	}
+	return at.Truncate(time.Second), true
+}
+
+// cloudRowIsNewer: la fila nube gana si tiene sello y es más nueva o del mismo
+// segundo que la local (misma regla que el inbound de pendientes). Si la nube
+// no tiene sello, gana el ERP.
+func cloudRowIsNewer(remote, local map[string]interface{}) bool {
+	remoteAt, remoteOK := rowModifiedAtSecond(remote)
+	if !remoteOK {
+		return false
+	}
+	localAt, localOK := rowModifiedAtSecond(local)
+	if !localOK {
+		return true
+	}
+	return !remoteAt.Before(localAt)
+}
+
+// preserveCloudNewerFields: "gana el cambio más nuevo". Si la fila nube es más
+// nueva que la local, copia sus valores de `fields` y también su sello
+// fecha/hora_modificacion, para que el upsert no haga retroceder el sello y el
+// inbound siga viendo el cambio de tienda pendiente. Si el ERP es más nuevo, la
+// fila local se manda tal cual.
+func preserveCloudNewerFields(
+	localRows []map[string]interface{},
+	remoteRows []map[string]interface{},
+	pkColumns []string,
+	fields []string,
+) int {
+	if len(localRows) == 0 || len(remoteRows) == 0 || len(fields) == 0 {
+		return 0
+	}
+	remoteByPK := mapRowsByPK(remoteRows, pkColumns)
+	preserved := 0
+	for _, local := range localRows {
+		key, err := PKKey(local, pkColumns)
+		if err != nil {
+			continue
+		}
+		remote, ok := remoteByPK[key]
+		if !ok || !cloudRowIsNewer(remote, local) {
+			continue
+		}
+		changed := false
+		for _, column := range fields {
+			remoteValue, hasRemote := remote[column]
+			if !hasRemote || isBlankValue(remoteValue) {
+				continue
+			}
+			if localValue, hasLocal := local[column]; hasLocal && cloudValuesEqual(localValue, remoteValue) {
+				continue
+			}
+			local[column] = remoteValue
+			preserved++
+			changed = true
+		}
+		if changed {
+			for _, stamp := range []string{"fecha_modificacion", "hora_modificacion"} {
+				if value, has := remote[stamp]; has {
+					if _, hasLocal := local[stamp]; hasLocal {
+						local[stamp] = value
+					}
+				}
+			}
+		}
+	}
+	return preserved
+}
+
+// applyCloudNewerWinsOutboundGuard carga filas remotas y aplica "gana el más nuevo".
+func applyCloudNewerWinsOutboundGuard(
+	ctx context.Context,
+	loader cloudOwnedRowLoader,
+	remoteSchema, remoteTable string,
+	pkColumns []string,
+	rows []map[string]interface{},
+	fields []string,
+) (int, error) {
+	if loader == nil || len(rows) == 0 || len(pkColumns) == 0 || len(fields) == 0 {
+		return 0, nil
+	}
+	pkOnly := make([]map[string]interface{}, 0, len(rows))
+	for _, row := range rows {
+		one := make(map[string]interface{}, len(pkColumns))
+		complete := true
+		for _, column := range pkColumns {
+			value, ok := row[column]
+			if !ok || value == nil {
+				complete = false
+				break
+			}
+			one[column] = value
+		}
+		if complete {
+			pkOnly = append(pkOnly, one)
+		}
+	}
+	if len(pkOnly) == 0 {
+		return 0, nil
+	}
+	remoteRows, err := loader.LoadRowsByPrimaryKeys(ctx, remoteSchema, remoteTable, pkColumns, pkOnly)
+	if err != nil {
+		return 0, err
+	}
+	return preserveCloudNewerFields(rows, remoteRows, pkColumns, fields), nil
 }

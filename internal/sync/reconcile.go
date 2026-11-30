@@ -320,6 +320,14 @@ func (s *ReconcileService) cloudAuthoritativeFieldsFor(table string) []string {
 	return cfg.CloudAuthoritativeFieldsFor(table)
 }
 
+func (s *ReconcileService) cloudNewerWinsFieldsFor(table string) []string {
+	cfg, err := config.LoadSyncTablesConfig()
+	if err != nil {
+		return config.DefaultCloudNewerWinsFields()[table]
+	}
+	return cfg.CloudNewerWinsFieldsFor(table)
+}
+
 func (s *ReconcileService) SyncTableDiff(
 	ctx context.Context,
 	table db.SyncTable,
@@ -454,6 +462,16 @@ func (s *ReconcileService) SyncTableDiff(
 				}
 			} else if preserved > 0 && s.runtime != nil {
 				s.runtime.AddLog(fmt.Sprintf("sync diff %s: preservados %d campos autoritativos nube", table.Name, preserved))
+			}
+		}
+		if fields := s.cloudNewerWinsFieldsFor(table.Name); len(fields) > 0 {
+			preserved, guardErr := applyCloudNewerWinsOutboundGuard(ctx, s.remotePG, "public", remoteTable, table.PrimaryKeys, rows, fields)
+			if guardErr != nil {
+				if s.runtime != nil {
+					s.runtime.AddLog(fmt.Sprintf("sync diff %s: guarda 'gana el más nuevo' omitida (%v)", table.Name, guardErr))
+				}
+			} else if preserved > 0 && s.runtime != nil {
+				s.runtime.AddLog(fmt.Sprintf("sync diff %s: preservados %d campos con cambio más nuevo en nube", table.Name, preserved))
 			}
 		}
 		if preserved, guardErr := applyPedidosPickingEstadoOutboundGuard(ctx, s.remotePG, "public", table.Name, table.PrimaryKeys, rows); guardErr != nil {
