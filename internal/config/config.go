@@ -41,6 +41,9 @@ type Config struct {
 	InboundPedidosInterval      time.Duration
 	InboundPedidoPaginaInterval time.Duration
 	InboundPendientesInterval   time.Duration
+	// PendientesReconcileInterval: cada cuánto se compara `pendientes` completa
+	// ERP vs Supabase. 0 = deshabilitado.
+	PendientesReconcileInterval time.Duration
 	ImageSyncEnabled            bool
 	ImageSyncInterval      time.Duration
 	ImageSyncAutoBatch     int
@@ -97,6 +100,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	// Reconcile completo de pendientes (tabla chica): default 15 min, 0 lo apaga.
+	pendientesReconcileMinutes, err := readNonNegativeIntWithDefault("PENDIENTES_RECONCILE_MINUTES", 15)
+	if err != nil {
+		return Config{}, err
+	}
+
 	// Picking PATCH K/V/E en Supabase es inmediato; este poll baja la letra al ERP.
 	// 15s: respuesta rápida en Gestiona sin websocket UPDATE (ruido + fallback igual).
 	inboundPedidosSeconds, err := readIntWithDefault("INBOUND_PEDIDOS_INTERVAL_SECONDS", 15)
@@ -138,6 +147,7 @@ func Load() (Config, error) {
 		InboundPedidosInterval:      time.Duration(inboundPedidosSeconds) * time.Second,
 		InboundPedidoPaginaInterval: time.Duration(inboundPedidoPaginaSeconds) * time.Second,
 		InboundPendientesInterval:   time.Duration(inboundPendientesSeconds) * time.Second,
+		PendientesReconcileInterval: time.Duration(pendientesReconcileMinutes) * time.Minute,
 		ImageSyncEnabled:            readBoolWithDefault("IMAGE_SYNC_ENABLED", true),
 		ImageSyncInterval:        time.Duration(imageSyncSeconds) * time.Second,
 		ImageSyncAutoBatch:       imageSyncAutoBatch,
@@ -291,6 +301,22 @@ func readIntWithDefault(key string, fallback int) (int, error) {
 		return 0, fmt.Errorf("%s must be greater than zero", key)
 	}
 
+	return parsed, nil
+}
+
+// readNonNegativeIntWithDefault acepta 0 (p. ej. para deshabilitar un worker).
+func readNonNegativeIntWithDefault(key string, fallback int) (int, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a valid integer: %w", key, err)
+	}
+	if parsed < 0 {
+		return 0, fmt.Errorf("%s must be zero or greater", key)
+	}
 	return parsed, nil
 }
 
