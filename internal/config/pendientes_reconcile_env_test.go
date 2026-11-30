@@ -25,3 +25,21 @@ func TestReadNonNegativeIntWithDefault(t *testing.T) {
 		t.Fatal("no numérico debe fallar")
 	}
 }
+
+func TestCuentaCorrienteEnvDefaults(t *testing.T) {
+	for key, want := range map[string]int{
+		"CUENTA_CORRIENTE_SYNC_SECONDS":          60,
+		"CUENTA_CORRIENTE_RECONCILE_MINUTES":     30,
+		"CUENTA_CORRIENTE_RECONCILE_MAX_CLIENTS": 150,
+		"CUENTA_CORRIENTE_RECONCILE_MAX_DELETES": 2000,
+	} {
+		t.Setenv(key, "")
+		if v, err := readNonNegativeIntWithDefault(key, want); err != nil || v != want {
+			t.Fatalf("%s default %d, got %d %v", key, want, v, err)
+		}
+	}
+	t.Setenv("CUENTA_CORRIENTE_DRY_RUN", "1")
+	if !readBoolWithDefault("CUENTA_CORRIENTE_DRY_RUN", false) {
+		t.Fatal("dry run 1 debe activar")
+	}
+}

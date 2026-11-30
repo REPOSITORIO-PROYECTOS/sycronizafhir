@@ -44,6 +44,16 @@ type Config struct {
 	// PendientesReconcileInterval: cada cuánto se compara `pendientes` completa
 	// ERP vs Supabase. 0 = deshabilitado.
 	PendientesReconcileInterval time.Duration
+	// Cuenta corriente ERP → Supabase (saldos de la tienda y Picking).
+	// CuentaCorrienteSyncInterval: incremental por fecha/hora de modificación. 0 = apagado.
+	CuentaCorrienteSyncInterval time.Duration
+	// CuentaCorrienteReconcileInterval: compara por cliente (movimientos, último
+	// saldo, sumas) y vuelve a copiar los que difieren. 0 = apagado.
+	CuentaCorrienteReconcileInterval   time.Duration
+	CuentaCorrienteReconcileMaxClients int
+	CuentaCorrienteReconcileMaxDeletes int
+	// CuentaCorrienteDryRun: solo registra en el log lo que haría, sin escribir.
+	CuentaCorrienteDryRun bool
 	ImageSyncEnabled            bool
 	ImageSyncInterval      time.Duration
 	ImageSyncAutoBatch     int
@@ -107,6 +117,23 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	ccSyncSeconds, err := readNonNegativeIntWithDefault("CUENTA_CORRIENTE_SYNC_SECONDS", 60)
+	if err != nil {
+		return Config{}, err
+	}
+	ccReconcileMinutes, err := readNonNegativeIntWithDefault("CUENTA_CORRIENTE_RECONCILE_MINUTES", 30)
+	if err != nil {
+		return Config{}, err
+	}
+	ccReconcileMaxClients, err := readNonNegativeIntWithDefault("CUENTA_CORRIENTE_RECONCILE_MAX_CLIENTS", 150)
+	if err != nil {
+		return Config{}, err
+	}
+	ccReconcileMaxDeletes, err := readNonNegativeIntWithDefault("CUENTA_CORRIENTE_RECONCILE_MAX_DELETES", 2000)
+	if err != nil {
+		return Config{}, err
+	}
+
 	// Picking PATCH K/V/E en Supabase es inmediato; este poll baja la letra al ERP.
 	// 15s: respuesta rápida en Gestiona sin websocket UPDATE (ruido + fallback igual).
 	inboundPedidosSeconds, err := readIntWithDefault("INBOUND_PEDIDOS_INTERVAL_SECONDS", 15)
@@ -149,6 +176,11 @@ func Load() (Config, error) {
 		InboundPedidoPaginaInterval: time.Duration(inboundPedidoPaginaSeconds) * time.Second,
 		InboundPendientesInterval:   time.Duration(inboundPendientesSeconds) * time.Second,
 		PendientesReconcileInterval: time.Duration(pendientesReconcileMinutes) * time.Minute,
+		CuentaCorrienteSyncInterval:        time.Duration(ccSyncSeconds) * time.Second,
+		CuentaCorrienteReconcileInterval:   time.Duration(ccReconcileMinutes) * time.Minute,
+		CuentaCorrienteReconcileMaxClients: ccReconcileMaxClients,
+		CuentaCorrienteReconcileMaxDeletes: ccReconcileMaxDeletes,
+		CuentaCorrienteDryRun:              readBoolWithDefault("CUENTA_CORRIENTE_DRY_RUN", false),
 		ImageSyncEnabled:            readBoolWithDefault("IMAGE_SYNC_ENABLED", true),
 		ImageSyncInterval:        time.Duration(imageSyncSeconds) * time.Second,
 		ImageSyncAutoBatch:       imageSyncAutoBatch,
