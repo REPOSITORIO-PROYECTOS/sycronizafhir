@@ -53,6 +53,11 @@ func mergeClienteInboundPatch(
 			}
 			localValue, localOK := localRow[column]
 			localBlank := !localOK || isBlankValue(localValue)
+			// Un vacío en el interno puede ser un borrado deliberado. No lo
+			// rellenamos con un valor anterior o sin fecha verificable.
+			if localBlank && (column == "clien_email" || column == "email" || column == "clien_cuit" || column == "cuit") && !remoteNewer {
+				continue
+			}
 			if localBlank || remoteNewer {
 				patch[column] = remoteValue
 				seen[column] = true

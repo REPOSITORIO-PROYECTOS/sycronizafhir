@@ -35,7 +35,6 @@ func DefaultCloudOwnedFields() map[string][]string {
 			"clien_celular", "celular",
 			"clien_domicilio", "domicilio",
 			"clien_localidad", "localidad",
-			"clien_email", "email",
 			"clien_cp", "cp",
 			"provi_id",
 			"coordenadas",
@@ -169,6 +168,18 @@ func LoadSyncTablesConfig() (SyncTablesConfig, error) {
 			}
 		}
 	}
+	// Las bajas de email y CUIT hechas en el interno deben llegar a la nube,
+	// incluso con configuraciones antiguas que los protegían contra vacíos.
+	fields := cfg.CloudOwnedFields["clientes"]
+	filtered := make([]string, 0, len(fields))
+	for _, field := range fields {
+		switch strings.TrimSpace(field) {
+		case "clien_email", "email", "clien_cuit", "cuit":
+		default:
+			filtered = append(filtered, field)
+		}
+	}
+	cfg.CloudOwnedFields["clientes"] = filtered
 	if cfg.CloudAuthoritativeFields == nil {
 		cfg.CloudAuthoritativeFields = defaults.CloudAuthoritativeFields
 	} else {
