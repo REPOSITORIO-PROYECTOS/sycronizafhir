@@ -6,6 +6,20 @@ import (
 	"sycronizafhir/internal/db"
 )
 
+func TestClienteInboundRespetaBorradoLocalMasReciente(t *testing.T) {
+	meta := db.TableModifiedAtMeta{FechaIsDate: true, HasHoraModificacion: true}
+	local := map[string]interface{}{"clien_email": "", "clien_cuit": "", "fecha_modificacion": "2026-07-10", "hora_modificacion": "12:00:00"}
+	remote := map[string]interface{}{"clien_email": "cliente@example.com", "clien_cuit": "20123456789", "fecha_modificacion": "2026-07-01", "hora_modificacion": "10:00:00"}
+	if patch := mergeClienteInboundPatch(local, remote, meta); len(patch) != 0 {
+		t.Fatalf("no debe restaurar datos anteriores: %v", patch)
+	}
+	remote["fecha_modificacion"] = "2026-07-11"
+	patch := mergeClienteInboundPatch(local, remote, meta)
+	if patch["clien_email"] != remote["clien_email"] || patch["clien_cuit"] != remote["clien_cuit"] {
+		t.Fatalf("debe aplicar cambios remotos posteriores: %v", patch)
+	}
+}
+
 func TestMergeClienteContactPatchSoloCamposVaciosLocales(t *testing.T) {
 	local := map[string]interface{}{
 		"clien_id":        10,

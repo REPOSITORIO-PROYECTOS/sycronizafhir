@@ -80,6 +80,27 @@ func TestNormalizeCloudOwnedFieldsDropVacios(t *testing.T) {
 	}
 }
 
+func TestConfigExistentePermiteBorrarEmailYCuit(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("APPDATA", tempDir)
+	t.Setenv("XDG_CONFIG_HOME", tempDir)
+	cfgDir := filepath.Join(tempDir, "sycronizafhir")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "sync-tables.json"), []byte(`{"cloud_owned_fields":{"clientes":["web","clien_email","email","clien_cuit","cuit"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadSyncTablesConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := cfg.CloudOwnedFieldsFor("clientes")
+	if len(fields) != 1 || fields[0] != "web" {
+		t.Fatalf("campos protegidos inesperados: %v", fields)
+	}
+}
+
 func TestLoadSyncTablesConfigProtegePendientesCantidadEnJSONViejo(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("APPDATA", tempDir)
